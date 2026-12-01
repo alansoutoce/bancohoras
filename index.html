@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#0b5ed7" />
+<meta name="robots" content="noindex, nofollow, noarchive" />
+<title>Consulta de Banco de Horas</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --azul: #0b5ed7;
+    --azul-escuro: #062f78;
+    --azul-claro: #3b82f6;
+    --texto: #0f172a;
+    --texto-suave: #475569;
+    --texto-fraco: #94a3b8;
+    --borda: #e2e8f0;
+    --ok: #059669;
+    --ok-bg: #ecfdf5;
+    --erro: #dc2626;
+    --erro-bg: #fef2f2;
+    --aviso-bg: #fff7ed;
+    --aviso-borda: #fed7aa;
+    --vidro: rgba(255,255,255,.95);
+    --sombra-card: 0 20px 60px rgba(2,15,50,.35);
+    --radius: 20px;
+    --transicao: cubic-bezier(.2,.8,.2,1);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; padding: 24px; min-height: 100vh; min-height: 100dvh;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
+    color: var(--texto);
+    background:
+      radial-gradient(circle at 15% 20%, rgba(59,130,246,.35), transparent 40%),
+      radial-gradient(circle at 85% 80%, rgba(14,165,233,.30), transparent 45%),
+      linear-gradient(135deg, #062f78 0%, #0b5ed7 55%, #1e88e5 100%);
+    background-attachment: fixed;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Marca d'água */
+  #watermarkLayer {
+    position: fixed; inset: 0; pointer-events: none; z-index: 9998;
+    overflow: hidden; opacity: 0; transition: opacity .5s ease;
+  }
+  #watermarkLayer.ativa { opacity: 1; }
+  #watermarkLayer .wm {
+    position: absolute; font-size: 13px; font-weight: 600;
+    color: rgba(255,255,255,.20); white-space: nowrap;
+    transform: rotate(-28deg);
+    text-shadow: 0 0 1px rgba(0,0,0,.15);
+    letter-spacing: .5px; user-select: none;
+  }
+
+  /* Card */
+  .card {
+    position: relative; width: 100%; max-width: 480px;
+    background: var(--vidro);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border: 1px solid rgba(255,255,255,.55);
+    border-radius: var(--radius);
+    box-shadow: var(--sombra-card), 0 2px 0 rgba(255,255,255,.6) inset;
+    padding: 36px 32px 30px;
+    animation: entrar .5s var(--transicao);
+    overflow: hidden;
+  }
+  .card::before {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(120deg, rgba(255,255,255,.4), transparent 40%);
+    pointer-events: none;
+  }
+  @keyframes entrar { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: none; } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .5; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes shake {
+    10%,90% { transform: translateX(-1px); }
+    20%,80% { transform: translateX(2px); }
+    30%,50%,70% { transform: translateX(-4px); }
+    40%,60% { transform: translateX(4px); }
+  }
+  @keyframes checkPop { 0% { transform: scale(0); } 80% { transform: scale(1.2); } 100% { transform: scale(1); } }
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
+  /* Ícone */
+  .icone-wrap {
+    width: 68px; height: 68px; margin: 0 auto 16px;
+    border-radius: 20px; display: flex; align-items: center; justify-content: center;
+    font-size: 2rem;
+    background: linear-gradient(145deg, #dbeafe, #93c5fd);
+    box-shadow: 0 8px 20px rgba(11,94,215,.25), inset 0 1px 0 #fff;
+    transition: transform .3s var(--transicao);
+  }
+  .icone-wrap:hover { transform: rotate(-5deg) scale(1.05); }
+  h1 { font-size: 1.45rem; margin: 0 0 6px; text-align: center; color: var(--azul-escuro); letter-spacing: -.3px; }
+  p.sub { margin: 0 0 22px; font-size: .92rem; color: var(--texto-suave); text-align: center; line-height: 1.45; }
+
+  .aviso {
+    display: flex; gap: 10px; align-items: flex-start;
+    background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+    border: 1px solid #c7d2fe; border-radius: 12px; padding: 12px 14px;
+    font-size: .82rem; color: #3730a3; line-height: 1.45; margin-bottom: 20px;
+  }
+  .aviso .emoji { font-size: 1.1rem; line-height: 1; flex-shrink: 0; }
+  .aviso strong { display: block; margin-bottom: 2px; }
+
+  label {
+    font-size: .78rem; font-weight: 700; letter-spacing: .4px;
+    text-transform: uppercase; color: #334155; display: block; margin-bottom: 8px;
+  }
+  .input-wrap { position: relative; }
+  input[type="text"] {
+    width: 100%; padding: 14px 16px 14px 44px;
+    border: 2px solid var(--borda); border-radius: 12px;
+    font-size: 1.05rem; letter-spacing: .5px;
+    outline: none; background: #fff; color: var(--texto);
+    transition: border-color .2s, box-shadow .2s, background .2s;
+  }
+  input[type="text"]:hover { border-color: #cbd5e1; }
+  input[type="text"]:focus { border-color: var(--azul); box-shadow: 0 0 0 4px rgba(11,94,215,.15); }
+  input[type="text"][aria-invalid="true"] { border-color: var(--erro); background: #fff5f5; }
+  input[type="text"][aria-invalid="true"]:focus { box-shadow: 0 0 0 4px rgba(220,38,38,.15); }
+  .input-wrap::before {
+    content: '👤'; position: absolute; left: 14px; top: 50%;
+    transform: translateY(-50%); font-size: 1.05rem; opacity: .7; pointer-events: none;
+  }
+  .input-wrap.erro { animation: shake .4s; }
+  .dica { font-size: .74rem; color: #64748b; margin-top: 8px; display: block; }
+
+  /* Botões */
+  button { font-family: inherit; }
+  button.primary {
+    width: 100%; margin-top: 20px; padding: 14px; border: 0; border-radius: 12px;
+    background: linear-gradient(135deg, var(--azul), var(--azul-claro));
+    color: #fff; font-size: 1rem; font-weight: 700; letter-spacing: .3px;
+    cursor: pointer; transition: transform .15s, box-shadow .2s, filter .2s;
+    box-shadow: 0 10px 24px rgba(11,94,215,.35);
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    min-height: 50px;
+  }
+  button.primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.05); box-shadow: 0 14px 30px rgba(11,94,215,.45); }
+  button.primary:active:not(:disabled) { transform: translateY(0) scale(.99); }
+  button.primary:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+  button.primary:disabled { opacity: .6; cursor: not-allowed; }
+  button.primary .spinner {
+    width: 18px; height: 18px; border: 2.5px solid rgba(255,255,255,.35);
+    border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite;
+    display: none;
+  }
+  button.primary.loading .spinner { display: block; }
+  button.primary.loading .label { opacity: .85; }
+
+  button.ghost {
+    width: 100%; margin-top: 12px; padding: 12px;
+    border: 2px solid var(--borda); border-radius: 12px;
+    background: #fff; color: var(--texto-suave);
+    font-size: .92rem; font-weight: 700; cursor: pointer;
+    transition: background .2s, border-color .2s, color .2s;
+  }
+  button.ghost:hover { background: #f8fafc; border-color: #cbd5e1; color: var(--texto); }
+  button.ghost:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+
+  /* Mensagens */
+  .msg {
+    margin-top: 16px; font-size: .85rem; padding: 12px 14px;
+    border-radius: 10px; display: none; line-height: 1.4;
+    border: 1px solid transparent;
+    animation: slideIn .3s var(--transicao);
+  }
+  .msg.erro { background: var(--erro-bg); color: var(--erro); border-color: #fecaca; display: block; }
+  .msg.info { background: #eff6ff; color: var(--azul-escuro); border-color: #bfdbfe; display: block; }
+  .msg .titulo { font-weight: 700; display: block; margin-bottom: 2px; }
+
+  /* Termo */
+  .termo {
+    display: none;
+    animation: entrar .35s var(--transicao);
+  }
+  .termo.ativo { display: block; }
+  .termo-box {
+    background: var(--aviso-bg); border: 1px solid var(--aviso-borda);
+    border-radius: 12px; padding: 16px; font-size: .85rem; color: #7c2d12;
+    line-height: 1.5; margin-bottom: 16px;
+  }
+  .termo-box h3 { margin: 0 0 10px; font-size: .95rem; color: #9a3412; display: flex; align-items: center; gap: 6px; }
+  .termo-box ul { margin: 8px 0; padding-left: 20px; }
+  .termo-box li { margin-bottom: 5px; }
+  .check-termo {
+    display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px;
+    padding: 14px; background: #fff; border: 2px solid var(--borda);
+    border-radius: 12px; cursor: pointer;
+    transition: border-color .2s, background .2s;
+  }
+  .check-termo:hover { border-color: #cbd5e1; background: #fafbfc; }
+  .check-termo.marcado { border-color: var(--azul); background: #eff6ff; }
+  .check-termo input { width: 20px; height: 20px; margin-top: 1px; cursor: pointer; accent-color: var(--azul); flex-shrink: 0; }
+  .check-termo span { font-size: .85rem; font-weight: 600; color: var(--texto); }
+
+  /* Resultado */
+  .resultado { display: none; }
+  .resultado.ativo { display: block; animation: entrar .45s var(--transicao); }
+
+  .avatar {
+    width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 14px;
+    background: linear-gradient(135deg, var(--azul), var(--azul-claro));
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 1.7rem; font-weight: 800;
+    box-shadow: 0 10px 24px rgba(11,94,215,.35); border: 3px solid #fff;
+    animation: checkPop .5s var(--transicao);
+  }
+  .nome { text-align: center; font-size: 1.15rem; font-weight: 800; letter-spacing: -.2px; }
+  .cpf { text-align: center; font-size: .85rem; color: #64748b; margin: 2px 0 20px; }
+
+  .info-grid { display: grid; gap: 10px; }
+  .info-item {
+    display: flex; justify-content: space-between; align-items: center;
+    background: linear-gradient(135deg, #f8fafc, #f1f5f9);
+    border: 1px solid var(--borda); padding: 13px 16px; border-radius: 12px; font-size: .9rem;
+    transition: transform .15s;
+  }
+  .info-item:hover { transform: translateX(2px); }
+  .info-item span:first-child {
+    color: #64748b; font-weight: 700; font-size: .8rem;
+    text-transform: uppercase; letter-spacing: .4px;
+  }
+  .info-item span:last-child { font-weight: 700; color: var(--texto); text-align: right; }
+
+  .saldo {
+    text-align: center; margin: 18px 0 8px; padding: 24px 16px; border-radius: 16px;
+    background: linear-gradient(135deg, var(--ok-bg), #d1fae5);
+    border: 1px solid #a7f3d0; position: relative; overflow: hidden;
+    transition: background .4s;
+  }
+  .saldo.neg { background: linear-gradient(135deg, var(--erro-bg), #fee2e2); border-color: #fecaca; }
+  .saldo .legenda {
+    font-size: .72rem; color: #64748b; text-transform: uppercase;
+    letter-spacing: 1px; font-weight: 700;
+  }
+  .saldo .valor {
+    font-size: 2.6rem; font-weight: 900; letter-spacing: -1.5px;
+    margin: 6px 0; font-variant-numeric: tabular-nums;
+    transition: color .3s;
+  }
+  .saldo .valor.pos { color: var(--ok); }
+  .saldo .valor.neg { color: var(--erro); }
+
+  .datas {
+    margin-top: 16px; font-size: .72rem; color: var(--texto-fraco);
+    text-align: center; line-height: 1.55;
+  }
+  .datas strong { color: var(--texto-suave); }
+
+  /* Skeleton */
+  .skeleton {
+    background: linear-gradient(90deg, #eef2f7 25%, #f8fafc 50%, #eef2f7 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite;
+    border-radius: 8px;
+  }
+  .sk-line { height: 14px; margin: 10px 0; }
+  .sk-avatar { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 14px; }
+  .sk-saldo { height: 110px; border-radius: 16px; margin: 18px 0; }
+
+  /* Toast */
+  #toast {
+    position: fixed; top: max(20px, env(safe-area-inset-top)); left: 50%;
+    transform: translateX(-50%) translateY(-150%);
+    background: #0f172a; color: #fff; padding: 12px 20px; border-radius: 10px;
+    font-size: .85rem; font-weight: 600; z-index: 99999;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    transition: transform .4s var(--transicao);
+    max-width: calc(100vw - 40px); text-align: center;
+  }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+
+  body.blurred .card { filter: blur(8px); transition: filter .2s; }
+
+  .link-sup {
+    text-align: center; margin-top: 18px; font-size: .78rem; color: #64748b;
+  }
+  .link-sup a {
+    color: var(--azul); font-weight: 700; text-decoration: none;
+    transition: color .2s;
+  }
+  .link-sup a:hover { color: var(--azul-escuro); text-decoration: underline; }
+  .link-sup a:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; border-radius: 4px; }
+
+  /* Telas */
+  .tela { display: none; }
+  .tela.ativa { display: block; }
+
+  /* Mobile */
+  @media (max-width: 480px) {
+    body { padding: 16px; }
+    .card { padding: 28px 22px 24px; border-radius: 18px; }
+    h1 { font-size: 1.3rem; }
+    .saldo .valor { font-size: 2.2rem; }
+  }
+  /* Respeita preferência por menos movimento */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="watermarkLayer" aria-hidden="true"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<main class="card" role="main">
+
+  <!-- LOGIN -->
+  <section class="tela ativa" id="telaLogin" aria-labelledby="tituloLogin">
+    <div class="icone-wrap" aria-hidden="true">🔐</div>
+    <h1 id="tituloLogin">Acesso Restrito</h1>
+    <p class="sub">Informe seu CPF para visualizar seu relatório de banco de horas</p>
+
+    <div class="aviso" role="note">
+      <span class="emoji" aria-hidden="true">ℹ️</span>
+      <div>
+        <strong>Sobre a consulta</strong>
+        Você verá apenas as suas informações de banco de horas. Os dados são atualizados periodicamente.
+      </div>
+    </div>
+
+    <form id="formLogin" novalidate>
+      <label for="cpf">CPF</label>
+      <div class="input-wrap" id="inputWrap">
+        <input id="cpf" type="text" inputmode="numeric" maxlength="14"
+               placeholder="000.000.000-00" autocomplete="off"
+               aria-describedby="dicaCpf" aria-required="true" />
+      </div>
+      <span class="dica" id="dicaCpf">Digite apenas os números</span>
+
+      <button type="submit" class="primary" id="btnEntrar">
+        <span class="spinner" aria-hidden="true"></span>
+        <span class="label">Consultar</span>
+      </button>
+      <div id="msgLogin" class="msg" role="alert"></div>
+    </form>
+
+    <div class="link-sup">É supervisor? <a href="supervisor.html">Acesse o painel da equipe</a></div>
+  </section>
+
+  <!-- TERMO -->
+  <section class="tela" id="telaTermo" aria-labelledby="tituloTermo">
+    <div class="termo-box">
+      <h3 id="tituloTermo"><span aria-hidden="true">⚠️</span> Termo de Confidencialidade</h3>
+      <p>Ao continuar, você declara estar ciente de que:</p>
+      <ul>
+        <li>Os dados exibidos são <strong>pessoais e confidenciais</strong>.</li>
+        <li>O conteúdo da tela contém <strong>marca d'água com seu CPF</strong> para rastreamento.</li>
+        <li>É vedada a captura, reprodução ou compartilhamento com terceiros.</li>
+        <li>O descumprimento poderá gerar medidas administrativas e legais.</li>
+      </ul>
+    </div>
+
+    <label class="check-termo" id="checkTermoLabel" for="aceiteTermo">
+      <input type="checkbox" id="aceiteTermo" />
+      <span>Li e concordo com o termo de confidencialidade.</span>
+    </label>
+
+    <button class="primary" id="btnConcordar" disabled>
+      <span class="label">Concordar e visualizar</span>
+    </button>
+    <button class="ghost" id="btnCancelarTermo">Cancelar</button>
+  </section>
+
+  <!-- LOADING -->
+  <section class="tela" id="telaLoading" aria-live="polite" aria-busy="true">
+    <div class="sk-avatar skeleton"></div>
+    <div class="sk-line skeleton" style="width:60%;margin:0 auto 6px"></div>
+    <div class="sk-line skeleton" style="width:40%;margin:0 auto"></div>
+    <div class="sk-saldo skeleton"></div>
+    <div class="sk-line skeleton" style="width:100%"></div>
+    <div class="sk-line skeleton" style="width:80%"></div>
+  </section>
+
+  <!-- RESULTADO -->
+  <section class="tela" id="telaResultado" aria-labelledby="rNome">
+    <div class="avatar" id="avatar" aria-hidden="true"></div>
+    <div class="nome" id="rNome"></div>
+    <div class="cpf" id="rCpf"></div>
+
+    <div class="info-grid">
+      <div class="info-item"><span>Empresa</span><span id="rEmpresa"></span></div>
+      <div class="info-item"><span>Supervisor</span><span id="rSupervisor"></span></div>
+    </div>
+
+    <div class="saldo" id="boxSaldo">
+      <div class="legenda">Saldo Atual</div>
+      <div class="valor" id="rSaldo" aria-live="polite">00:00C</div>
+      <div class="legenda" id="rSaldoLegenda"></div>
+    </div>
+
+    <div class="datas" id="rDatas"></div>
+    <button class="ghost" id="btnVoltar">Sair</button>
+  </section>
+
+</main>
+
+<script>
+/* ============================================================
+   CONFIGURAÇÃO
+   ============================================================ */
+const ARQUIVOS_EMPRESAS = [
+  { arquivo: 'dados/GINFO.xls',    empresa: 'G INFO' },
+  { arquivo: 'dados/IFT.xls',      empresa: 'IFT' },
+  { arquivo: 'dados/INFOLINK.xls', empresa: 'INFOLINK' },
+  { arquivo: 'dados/TFE.xls',      empresa: 'TFE' },
+  { arquivo: 'dados/TWE.xls',      empresa: 'TWE' },
+];
+const ARQUIVO_CPF = 'dados/CPF COLABORADORES.xlsx';
+
+/* ============================================================
+   ESTADO
+   ============================================================ */
+let baseDados = null;
+let cpfSessao = null;
+let registroPendente = null;
+let marcaAtiva = false;
+
+/* ============================================================
+   PROTEÇÕES
+   ============================================================ */
+function toast(msg, dur = 2600) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), dur);
+}
+document.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase(); const ctrl = e.ctrlKey || e.metaKey;
+  if ((ctrl && ['p','s','u'].includes(k)) || k === 'f12' || (ctrl && e.shiftKey && ['i','j','c'].includes(k))) {
+    e.preventDefault(); e.stopPropagation(); toast('🚫 Ação bloqueada. Conteúdo protegido.'); return false;
+  }
+}, true);
+document.addEventListener('contextmenu', (e) => { e.preventDefault(); toast('🚫 Menu de contexto desabilitado.'); }, true);
+document.addEventListener('keyup', async (e) => {
+  if (e.key === 'PrintScreen' || e.code === 'PrintScreen') {
+    try { await navigator.clipboard.writeText('Captura bloqueada — conteúdo protegido.'); } catch (_) {}
+    toast('🚫 Captura de tela detectada.');
+    document.body.classList.add('blurred'); setTimeout(() => document.body.classList.remove('blurred'), 350);
+  }
+}, true);
+document.addEventListener('visibilitychange', () => document.body.classList.toggle('blurred', document.hidden));
+window.addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) document.body.classList.add('blurred'); }, 200));
+window.addEventListener('focus', () => document.body.classList.remove('blurred'));
+document.addEventListener('selectstart', (e) => { if (!e.target.closest('input, label')) e.preventDefault(); });
+document.addEventListener('dragstart', (e) => e.preventDefault());
+
+/* ============================================================
+   MARCA D'ÁGUA
+   ============================================================ */
+function ativarMarcaDagua() {
+  marcaAtiva = true;
+  document.getElementById('watermarkLayer').classList.add('ativa');
+  gerarMarcaDagua();
+}
+function desativarMarcaDagua() {
+  marcaAtiva = false;
+  document.getElementById('watermarkLayer').classList.remove('ativa');
+  document.getElementById('watermarkLayer').innerHTML = '';
+}
+function gerarMarcaDagua() {
+  if (!marcaAtiva) return;
+  const layer = document.getElementById('watermarkLayer');
+  layer.innerHTML = '';
+  const texto = cpfSessao
+    ? `CONFIDENCIAL • CPF ${formatarCpf(cpfSessao)} • ${new Date().toLocaleString('pt-BR')}`
+    : 'CONFIDENCIAL';
+  const w = window.innerWidth, h = window.innerHeight;
+  for (let y = -150; y < h + 150; y += 150) {
+    for (let x = -260; x < w + 260; x += 260) {
+      const el = document.createElement('div');
+      el.className = 'wm'; el.textContent = texto;
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+      layer.appendChild(el);
+    }
+  }
+}
+let wmTimer;
+window.addEventListener('resize', () => { clearTimeout(wmTimer); wmTimer = setTimeout(gerarMarcaDagua, 150); });
+setInterval(() => { if (marcaAtiva) gerarMarcaDagua(); }, 30000);
+
+/* ============================================================
+   UTILITÁRIOS
+   ============================================================ */
+const soDigitos = (s) => (s || '').replace(/\D/g, '');
+const $ = (id) => document.getElementById(id);
+
+function formatarCpf(cpf) {
+  const d = soDigitos(cpf); if (d.length !== 11) return cpf;
+  return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+}
+function mascaraCpf(input) {
+  let v = soDigitos(input.value).slice(0, 11);
+  if (v.length > 9) v = v.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/, '$1.$2.$3-$4');
+  else if (v.length > 6) v = v.replace(/(\d{3})(\d{3})(\d{0,3})/, '$1.$2.$3');
+  else if (v.length > 3) v = v.replace(/(\d{3})(\d{0,3})/, '$1.$2');
+  input.value = v;
+}
+function parseSaldo(str) {
+  if (!str) return 0;
+  const m = String(str).trim().toUpperCase().match(/(\d+):(\d+)\s*([CD])?/);
+  if (!m) return 0;
+  const min = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  return m[3] === 'D' ? -min : min;
+}
+function formatarSaldo(min) {
+  const abs = Math.abs(min);
+  const h = String(Math.floor(abs / 60)).padStart(2, '0');
+  const m = String(abs % 60).padStart(2, '0');
+  return `${h}:${m}${min < 0 ? 'D' : 'C'}`;
+}
+function formatarDataHora(d) { return d ? d.toLocaleString('pt-BR') : '—'; }
+function normalizarNome(nome) {
+  return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+/* ============================================================
+   LEITURA DAS PLANILHAS
+   ============================================================ */
+async function lerPlanilha(url) {
+  const resp = await fetch(url, { cache: 'no-store' });
+  if (!resp.ok) throw new Error(`Falha ao carregar ${url}`);
+  const buf = await resp.arrayBuffer();
+  return XLSX.read(buf, { type: 'array', cellDates: true });
+}
+function extrairDataReferencia(wb) {
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const a4 = ws['A4'] ? String(ws['A4'].v || '') : '';
+  const m = a4.match(/(\d{2}\/\d{2}\/\d{4})/);
+  return m ? m[1] : '—';
+}
+function extrairRegistrosEmpresa(wb) {
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  const out = [];
+  for (const row of rows) {
+    const codigo = String(row[0] || '').trim();
+    const nome = String(row[1] || '').trim();
+    if (/^\d{6}$/.test(codigo) && nome) {
+      const saldo = row[10] !== undefined && row[10] !== '' ? row[10] : row[3];
+      out.push({ codigo, nome, saldoMin: parseSaldo(saldo) });
+    }
+  }
+  return out;
+}
+async function carregarCpfs() {
+  const wb = await lerPlanilha(ARQUIVO_CPF);
+  const wsDados = wb.Sheets['DADOS CPF'] || wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(wsDados, { header: 1, defval: '' });
+
+  const porCpf = new Map();
+  for (const r of rows) {
+    const nome = String(r[0] || '').trim();
+    const empresa = String(r[2] || '').trim();
+    const cpf = String(r[3] || '').trim();
+    const d = soDigitos(cpf);
+    if (nome && d.length === 11) {
+      porCpf.set(d, { nome, empresa, cpfFormatado: formatarCpf(d), supervisor: null });
+    }
+  }
+
+  const wsEq = wb.Sheets['equipes'];
+  const colabParaSupervisor = new Map();
+  if (wsEq) {
+    const rowsEq = XLSX.utils.sheet_to_json(wsEq, { header: 1, defval: '' });
+    for (let i = 1; i < rowsEq.length; i++) {
+      const colab = String(rowsEq[i][1] || '').trim();
+      const sup = String(rowsEq[i][2] || '').trim();
+      if (colab && sup) colabParaSupervisor.set(normalizarNome(colab), sup);
+    }
+  }
+  for (const [, dados] of porCpf) {
+    dados.supervisor = colabParaSupervisor.get(normalizarNome(dados.nome)) || null;
+  }
+
+  const supervisores = new Map();
+  for (const [, dados] of porCpf) {
+    if (!dados.supervisor) continue;
+    const chave = normalizarNome(dados.supervisor);
+    if (!supervisores.has(chave)) {
+      supervisores.set(chave, { nome: dados.supervisor, cpf: null, cpfFormatado: null, empresa: null, nomeCompleto: null, colaboradores: [] });
+    }
+    supervisores.get(chave).colaboradores.push(dados);
+  }
+  for (const [chave, sup] of supervisores) {
+    const partes = chave.split(' ');
+    const primeiro = partes[0], ultimo = partes[partes.length - 1];
+    for (const [cpf, dados] of porCpf) {
+      if (normalizarNome(dados.nome) === chave) {
+        sup.cpf = cpf; sup.cpfFormatado = dados.cpfFormatado;
+        sup.nomeCompleto = dados.nome; sup.empresa = dados.empresa; break;
+      }
+    }
+    if (!sup.cpf) {
+      for (const [cpf, dados] of porCpf) {
+        const nn = normalizarNome(dados.nome);
+        if (nn.startsWith(primeiro + ' ') && nn.endsWith(' ' + ultimo)) {
+          sup.cpf = cpf; sup.cpfFormatado = dados.cpfFormatado;
+          sup.nomeCompleto = dados.nome; sup.empresa = dados.empresa; break;
+        }
+      }
+    }
+  }
+  return { porCpf, supervisores };
+}
+async function consolidar() {
+  const { porCpf: cpfMap, supervisores } = await carregarCpfs();
+  const resultados = await Promise.all(
+    ARQUIVOS_EMPRESAS.map(async (cfg) => {
+      try {
+        const wb = await lerPlanilha(cfg.arquivo);
+        return { empresa: cfg.empresa, dataRef: extrairDataReferencia(wb), registros: extrairRegistrosEmpresa(wb) };
+      } catch (e) {
+        console.warn('Falha ao ler', cfg.arquivo, e);
+        return { empresa: cfg.empresa, dataRef: '—', registros: [] };
+      }
+    })
+  );
+  const porCpfFinal = new Map();
+  const nomeParaCpf = new Map();
+  for (const [cpf, d] of cpfMap) nomeParaCpf.set(normalizarNome(d.nome), cpf);
+  const datasRef = new Set();
+  for (const bloco of resultados) {
+    if (bloco.dataRef !== '—') datasRef.add(bloco.dataRef);
+    for (const reg of bloco.registros) {
+      const cpf = nomeParaCpf.get(normalizarNome(reg.nome));
+      if (!cpf || porCpfFinal.has(cpf)) continue;
+      const dadosCpf = cpfMap.get(cpf);
+      porCpfFinal.set(cpf, {
+        nome: dadosCpf.nome, cpfFormatado: dadosCpf.cpfFormatado,
+        empresa: bloco.empresa, supervisor: dadosCpf.supervisor,
+        saldoMin: reg.saldoMin, dataRef: bloco.dataRef,
+      });
+    }
+  }
+  for (const [, sup] of supervisores) {
+    sup.colaboradores = sup.colaboradores
+      .map(c => { const d = c.cpfFormatado ? soDigitos(c.cpfFormatado) : null; return d ? porCpfFinal.get(d) : null; })
+      .filter(Boolean);
+  }
+  return { porCpf: porCpfFinal, supervisores, atualizadoEm: new Date(), datasRef: Array.from(datasRef) };
+}
+
+/* ============================================================
+   NAVEGAÇÃO ENTRE TELAS
+   ============================================================ */
+function irPara(idTela) {
+  document.querySelectorAll('.tela').forEach(t => t.classList.remove('ativa'));
+  const alvo = $(idTela);
+  if (alvo) {
+    alvo.classList.add('ativa');
+    // foca no primeiro elemento focável para acessibilidade
+    const foco = alvo.querySelector('input, button:not(:disabled), a');
+    if (foco) setTimeout(() => foco.focus(), 100);
+  }
+}
+
+/* ============================================================
+   EVENTOS DE LOGIN
+   ============================================================ */
+const formLogin = $('formLogin');
+const inputCpf = $('cpf');
+const btnEntrar = $('btnEntrar');
+const inputWrap = $('inputWrap');
+
+inputCpf.addEventListener('input', (e) => {
+  mascaraCpf(e.target);
+  e.target.setAttribute('aria-invalid', 'false');
+  inputWrap.classList.remove('erro');
+});
+
+formLogin.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = $('msgLogin');
+  msg.className = 'msg'; msg.innerHTML = '';
+
+  const cpfDigitado = soDigitos(inputCpf.value);
+  if (cpfDigitado.length !== 11) {
+    inputCpf.setAttribute('aria-invalid', 'true');
+    inputWrap.classList.add('erro');
+    msg.innerHTML = '<span class="titulo">⚠️ CPF incompleto</span>Informe os 11 dígitos do CPF para continuar.';
+    msg.className = 'msg erro';
+    inputCpf.focus();
+    setTimeout(() => inputWrap.classList.remove('erro'), 500);
+    return;
+  }
+
+  btnEntrar.classList.add('loading');
+  btnEntrar.disabled = true;
+  btnEntrar.querySelector('.label').textContent = 'Consultando...';
+
+  try {
+    if (!baseDados) {
+      msg.innerHTML = '<span class="titulo">ℹ️ Preparando</span>Carregando dados pela primeira vez...';
+      msg.className = 'msg info';
+      baseDados = await consolidar();
+    }
+    const reg = baseDados.porCpf.get(cpfDigitado);
+    if (!reg) {
+      inputCpf.setAttribute('aria-invalid', 'true');
+      msg.innerHTML = '<span class="titulo">⚠️ CPF não encontrado</span>Verifique os dígitos ou contate o RH.';
+      msg.className = 'msg erro';
+      inputCpf.focus();
+      return;
+    }
+    cpfSessao = cpfDigitado;
+    registroPendente = reg;
+    msg.className = 'msg';
+    irPara('telaTermo');
+  } catch (err) {
+    console.error(err);
+    msg.innerHTML = '<span class="titulo">⚠️ Erro de conexão</span>Não foi possível carregar as planilhas. Tente novamente.';
+    msg.className = 'msg erro';
+  } finally {
+    btnEntrar.classList.remove('loading');
+    btnEntrar.disabled = false;
+    btnEntrar.querySelector('.label').textContent = 'Consultar';
+  }
+});
+
+/* Termo */
+const checkTermo = $('aceiteTermo');
+const checkLabel = $('checkTermoLabel');
+checkTermo.addEventListener('change', (e) => {
+  $('btnConcordar').disabled = !e.target.checked;
+  checkLabel.classList.toggle('marcado', e.target.checked);
+});
+
+$('btnConcordar').addEventListener('click', () => {
+  if (!checkTermo.checked || !registroPendente) return;
+  ativarMarcaDagua();
+  irPara('telaLoading');
+  // Pequeno atraso para exibir skeleton (feedback de carregamento)
+  setTimeout(() => {
+    mostrarResultado(registroPendente, baseDados);
+  }, 450);
+});
+
+$('btnCancelarTermo').addEventListener('click', () => {
+  cpfSessao = null; registroPendente = null;
+  desativarMarcaDagua();
+  checkTermo.checked = false;
+  checkLabel.classList.remove('marcado');
+  $('btnConcordar').disabled = true;
+  irPara('telaLogin');
+  inputCpf.value = '';
+  $('msgLogin').className = 'msg';
+});
+
+$('btnVoltar').addEventListener('click', () => {
+  cpfSessao = null; registroPendente = null;
+  desativarMarcaDagua();
+  irPara('telaLogin');
+  inputCpf.value = '';
+  $('msgLogin').className = 'msg';
+});
+
+/* ============================================================
+   RENDERIZAÇÃO
+   ============================================================ */
+function mostrarResultado(reg, base) {
+  const iniciais = reg.nome.split(' ').filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase();
+  $('avatar').textContent = iniciais;
+  $('rNome').textContent = reg.nome;
+  $('rCpf').textContent = `CPF: ${reg.cpfFormatado}`;
+  $('rEmpresa').textContent = reg.empresa || '—';
+  $('rSupervisor').textContent = reg.supervisor || '—';
+
+  const saldoTxt = formatarSaldo(reg.saldoMin);
+  const elSaldo = $('rSaldo');
+  elSaldo.textContent = saldoTxt;
+  elSaldo.className = 'valor ' + (reg.saldoMin < 0 ? 'neg' : 'pos');
+  $('boxSaldo').className = 'saldo' + (reg.saldoMin < 0 ? ' neg' : '');
+  $('rSaldoLegenda').textContent = reg.saldoMin < 0 ? 'Saldo devedor (D)' : 'Saldo credor (C)';
+
+  const datasRef = base.datasRef.length ? base.datasRef.join(' / ') : '—';
+  $('rDatas').innerHTML =
+    `Data de referência do banco de horas: <strong>${datasRef}</strong><br>` +
+    `Dados atualizados em: <strong>${formatarDataHora(base.atualizadoEm)}</strong>`;
+
+  irPara('telaResultado');
+}
+
+/* BOOT */
+window.addEventListener('load', async () => {
+  try {
+    baseDados = await consolidar();
+    console.log('Dados carregados:', baseDados.porCpf.size, 'colaboradores.');
+  } catch (e) { console.warn('Pré-carregamento falhou.', e); }
+});
+</script>
+</body>
+</html>
